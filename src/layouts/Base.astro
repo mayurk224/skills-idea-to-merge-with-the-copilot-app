@@ -7,7 +7,7 @@ const { title = "Mona's Bookmark Manager App" } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
-    <style>
+    <style is:global>
       /* Monaspace webfonts (GitHub Next, SIL OFL 1.1) self-hosted from /public/fonts.
          Neon carries body text; Xenon gives headings a touch of contrast.
          Self-hosting keeps the app fully offline-capable — no runtime CDN needed;
@@ -49,7 +49,7 @@ const { title = "Mona's Bookmark Manager App" } = Astro.props;
       }
       :root {
         color-scheme: light dark;
-        --accent: #3b82f6;
+        --accent: #4652ad;
         --border: #8883;
         --muted: color-mix(in srgb, currentColor 60%, transparent);
         --radius: 0.6rem;
@@ -60,11 +60,11 @@ const { title = "Mona's Bookmark Manager App" } = Astro.props;
       body {
         font-family: var(--font-body);
         line-height: 1.5;
-        max-width: 40rem;
+        max-width: 52rem;
         margin: 0 auto;
-        padding: 2.5rem 1.25rem 4rem;
+        padding: clamp(2rem, 8vw, 5rem) 1.25rem 4rem;
       }
-      header { margin-bottom: 1.5rem; }
+      header { margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 3px solid var(--accent); }
       h1 { margin: 0 0 0.25rem; font-size: 1.75rem; font-family: var(--font-head); letter-spacing: -0.01em; }
       .tagline { margin: 0; color: var(--muted); }
 
@@ -98,9 +98,9 @@ const { title = "Mona's Bookmark Manager App" } = Astro.props;
         cursor: pointer;
       }
       button:hover { filter: brightness(1.05); }
-      .hint { margin: 0 0 1.5rem; font-size: 0.8rem; color: var(--muted); }
+      #status { margin: 0 0 1.5rem; font-size: 0.8rem; color: var(--muted); }
 
-      #list-header {
+      #list-header:not([hidden]) {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -128,9 +128,9 @@ const { title = "Mona's Bookmark Manager App" } = Astro.props;
         border: 1px solid var(--border);
         border-radius: var(--radius);
       }
-      .bookmark .url { flex: 1 1 12rem; overflow-wrap: anywhere; }
+      .bookmark > span { flex: 1 1 16rem; overflow-wrap: anywhere; }
       .bookmark .slug {
-        font-family: ui-monospace, "SF Mono", monospace;
+        font-family: var(--font-body);
         font-size: 0.85rem;
         padding: 0.15rem 0.5rem;
         border-radius: 999px;
