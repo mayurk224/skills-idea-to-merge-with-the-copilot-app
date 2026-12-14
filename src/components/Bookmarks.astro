@@ -15,6 +15,13 @@
   <button id="clear-all" type="button" class="clear">Clear all</button>
 </div>
 
+<div id="bookmark-search" hidden>
+  <div class="field">
+    <label for="search">Search bookmarks</label>
+    <input id="search" type="search" placeholder="URL or slug" aria-controls="bookmark-list" />
+  </div>
+</div>
+<p id="no-matches" role="status" hidden>No bookmarks match your search.</p>
 <ul id="bookmark-list" aria-label="Saved bookmarks"></ul>
 
 <script>
@@ -26,14 +33,24 @@
   const list = document.querySelector<HTMLUListElement>('#bookmark-list')!;
   const empty = document.querySelector<HTMLElement>('#empty-state')!;
   const header = document.querySelector<HTMLElement>('#list-header')!;
+  const searchField = document.querySelector<HTMLElement>('#bookmark-search')!;
+  const search = document.querySelector<HTMLInputElement>('#search')!;
+  const noMatches = document.querySelector<HTMLElement>('#no-matches')!;
   const status = document.querySelector<HTMLElement>('#status')!;
   let bookmarks: Bookmark[] = [];
 
   function render() {
     empty.hidden = bookmarks.length > 0;
     header.hidden = bookmarks.length === 0;
+    searchField.hidden = header.hidden;
+    if (searchField.hidden) search.value = '';
+    const query = search.value.trim().toLowerCase();
+    const matches = bookmarks.filter(({ url, slug }) =>
+      url.toLowerCase().includes(query) || slug.toLowerCase().includes(query)
+    );
+    noMatches.hidden = bookmarks.length === 0 || matches.length > 0;
     list.replaceChildren();
-    for (const bookmark of bookmarks) {
+    for (const bookmark of matches) {
       const [url, separator, slug] = bookmarkParts(bookmark);
       const link = document.createElement('a');
       link.className = 'url';
@@ -102,6 +119,7 @@
     status.textContent = 'Bookmark saved.';
   });
   input.addEventListener('input', () => input.setCustomValidity(''));
+  search.addEventListener('input', render);
 
   document.querySelector('#clear-all')!.addEventListener('click', () => {
     if (!window.confirm('Clear all saved bookmarks?')) return;
