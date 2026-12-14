@@ -24,8 +24,14 @@
 <p id="no-matches" role="status" hidden>No bookmarks match your search.</p>
 <ul id="bookmark-list" aria-label="Saved bookmarks"></ul>
 
+<div class="backup-controls">
+  <button type="button" id="export-backup" class="clear">Export JSON</button>
+  <button type="button" id="restore-backup" class="clear">Restore from JSON</button>
+  <input type="file" id="backup-file" accept=".json,application/json" hidden />
+</div>
+
 <script>
-  import { bookmarkParts, loadBookmarks, nextSlug, normalizeUrl, type Bookmark } from './bookmarks';
+  import { bookmarkParts, loadBookmarks, mergeBackup, nextSlug, normalizeUrl, type Bookmark } from './bookmarks';
 
   const key = 'mona-bookmarks';
   const form = document.querySelector<HTMLFormElement>('#add-bookmark')!;
@@ -120,6 +126,36 @@
   });
   input.addEventListener('input', () => input.setCustomValidity(''));
   search.addEventListener('input', render);
+
+  document.querySelector('#export-backup')!.addEventListener('click', () => {
+    const file = new Blob([JSON.stringify(bookmarks, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = 'mona-bookmarks.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+
+  const backupFile = document.querySelector<HTMLInputElement>('#backup-file')!;
+  document.querySelector('#restore-backup')!.addEventListener('click', () => backupFile.click());
+  backupFile.addEventListener('change', async () => {
+    const file = backupFile.files?.[0];
+    if (!file) return;
+    backupFile.value = '';
+    try {
+      const raw = await file.text();
+      const saved = loadBookmarks(localStorage.getItem(key));
+      const merged = mergeBackup(raw, saved);
+      const added = merged.length - saved.length;
+      if (added) localStorage.setItem(key, JSON.stringify(merged));
+      bookmarks = merged;
+      render();
+      status.textContent = added ? 'Bookmarks restored: ' + added + '.' : 'No new bookmarks to restore.';
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Could not read or save the backup.';
+      status.textContent = 'Restore failed. ' + reason;
+    }
+  });
 
   document.querySelector('#clear-all')!.addEventListener('click', () => {
     if (!window.confirm('Clear all saved bookmarks?')) return;

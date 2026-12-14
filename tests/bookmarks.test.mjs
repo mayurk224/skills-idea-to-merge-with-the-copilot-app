@@ -1,8 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bookmarkParts, loadBookmarks, nextSlug, normalizeUrl } from '../src/components/bookmarks.ts';
+import { bookmarkParts, loadBookmarks, mergeBackup, nextSlug, normalizeUrl } from '../src/components/bookmarks.ts';
 
 const bookmark = { url: 'https://example.com/page', slug: 'mona-7fk2' };
+
+test('restores backup slugs exactly and skips identical pairs on repeated imports', () => {
+  const restored = { url: bookmark.url, slug: 'mona-Aa09' };
+  const raw = JSON.stringify([restored, restored]);
+  const merged = mergeBackup(raw, [bookmark]);
+  assert.deepEqual(merged, [bookmark, restored]);
+  assert.deepEqual(mergeBackup(raw, merged), merged);
+  assert.deepEqual(mergeBackup('[]', merged), merged);
+});
+
+test('rejects an entire malformed or conflicting backup without modifying saved records', () => {
+  const saved = [bookmark];
+  const fresh = { url: 'https://example.net/', slug: 'mona-New1' };
+  for (const raw of ['{', '{}', ...[
+    null, { ...fresh, slug: 'invalid' }, { ...fresh, url: 'javascript:alert(1)' },
+    { ...fresh, slug: bookmark.slug }, { ...fresh, url: bookmark.url }
+  ].map(invalid => JSON.stringify([fresh, invalid]))]) {
+    assert.throws(() => mergeBackup(raw, saved));
+    assert.deepEqual(saved, [bookmark]);
+  }
+});
 
 test('normalizes bare and explicit URLs to the same destination', () => {
   assert.equal(normalizeUrl(' Example.com/page '), bookmark.url);

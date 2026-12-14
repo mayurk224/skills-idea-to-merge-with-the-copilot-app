@@ -20,6 +20,14 @@ export function normalizeUrl(input: string): string | null {
   }
 }
 
+function readBookmark(entry: unknown): Bookmark | null {
+  if (!entry || typeof entry !== 'object' || !('url' in entry) || !('slug' in entry)) return null;
+  if (typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url)) return null;
+  if (typeof entry.slug !== 'string' || !/^mona-[A-Za-z0-9]+$/.test(entry.slug)) return null;
+  const url = normalizeUrl(entry.url);
+  return url ? { url, slug: entry.slug } : null;
+}
+
 export function loadBookmarks(raw: string | null): Bookmark[] {
   if (!raw) return [];
   let entries: unknown;
@@ -33,14 +41,34 @@ export function loadBookmarks(raw: string | null): Bookmark[] {
   const bookmarks: Bookmark[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
-    if (!entry || typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url)) continue;
-    if (typeof entry.slug !== 'string' || !/^mona-[A-Za-z0-9]+$/.test(entry.slug)) continue;
-    const url = normalizeUrl(entry.url);
-    if (!url || seen.has(entry.slug)) continue;
-    seen.add(entry.slug);
-    bookmarks.push({ url, slug: entry.slug });
+    const bookmark = readBookmark(entry);
+    if (!bookmark || seen.has(bookmark.slug)) continue;
+    seen.add(bookmark.slug);
+    bookmarks.push(bookmark);
   }
   return bookmarks;
+}
+
+export function mergeBackup(raw: string, saved: Bookmark[]): Bookmark[] {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(raw);
+  } catch {
+    throw new Error('Choose a valid JSON backup file.');
+  }
+  if (!Array.isArray(entries)) throw new Error('The backup must contain a list of bookmarks.');
+
+  const bySlug = new Map(saved.map(bookmark => [bookmark.slug, bookmark]));
+  for (const [index, entry] of entries.entries()) {
+    const bookmark = readBookmark(entry);
+    if (!bookmark) throw new Error('Bookmark ' + (index + 1) + ' needs an HTTP or HTTPS URL and a valid mona- slug.');
+    const existing = bySlug.get(bookmark.slug);
+    if (existing && existing.url !== bookmark.url) {
+      throw new Error('Slug ' + bookmark.slug + ' refers to two different URLs.');
+    }
+    bySlug.set(bookmark.slug, bookmark);
+  }
+  return Array.from(bySlug.values());
 }
 
 const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
