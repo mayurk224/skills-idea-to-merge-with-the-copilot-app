@@ -122,16 +122,61 @@
     }
   }
 
-  function restore() {
+  // The transaction supplies the latest committed collection to each writer.
+  // localStorage remains the v1 migration source and the cross-tab change signal.
+  function updateBookmarks(change: (saved: Bookmark[]) => Bookmark[] | null): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open(key, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('collection');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const transaction = db.transaction('collection', 'readwrite');
+        const store = transaction.objectStore('collection');
+        const read = store.get(key);
+        let next: Bookmark[];
+        transaction.oncomplete = () => {
+          bookmarks = next;
+          resolve();
+        };
+        transaction.onabort = () => reject(transaction.error);
+        read.onsuccess = () => {
+          try {
+            const saved = loadBookmarks(read.result ?? localStorage.getItem(key));
+            const changed = change(saved);
+            next = changed ?? [];
+            if (changed === saved) return;
+            const raw = JSON.stringify(next);
+            const write = store.put(raw, key);
+            write.onsuccess = () => {
+              try {
+                if (changed === null) localStorage.removeItem(key);
+                else localStorage.setItem(key, raw);
+              } catch (error) {
+                transaction.abort();
+                reject(error);
+              }
+            };
+          } catch (error) {
+            transaction.abort();
+            reject(error);
+          }
+        };
+        db.close();
+      };
+    });
+  }
+
+  async function restore() {
     try {
-      bookmarks = loadBookmarks(localStorage.getItem(key));
+      await updateBookmarks(saved => saved);
       render();
     } catch {
       status.textContent = 'Your browser could not load saved bookmarks.';
     }
   }
 
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const url = normalizeUrl(input.value);
     if (!url) {
@@ -140,17 +185,20 @@
       return;
     }
 
+    const submit = form.querySelector('button')!;
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const submitted = input.value;
     try {
-      const saved = loadBookmarks(localStorage.getItem(key));
-      saved.push({ url, slug: nextSlug(saved) });
-      localStorage.setItem(key, JSON.stringify(saved));
-      bookmarks = saved;
+      await updateBookmarks(saved => [...saved, { url, slug: nextSlug(saved) }]);
     } catch {
       status.textContent = 'Your browser could not save this bookmark. Your link is still in the field.';
       return;
+    } finally {
+      submit.disabled = false;
     }
     render();
-    form.reset();
+    if (input.value === submitted) form.reset();
     input.focus();
     status.textContent = 'Bookmark saved.';
   });
@@ -159,7 +207,7 @@
 
   document.querySelector('#cancel-edit')!.addEventListener('click', () => dialog.close());
   editUrl.addEventListener('input', () => editUrl.setCustomValidity(''));
-  document.querySelector('#edit-form')!.addEventListener('submit', (event) => {
+  document.querySelector('#edit-form')!.addEventListener('submit', async (event) => {
     event.preventDefault();
     const url = normalizeUrl(editUrl.value);
     if (!url) {
@@ -168,16 +216,21 @@
       return;
     }
     const slug = dialog.dataset.slug;
+    const previousUrl = editUrl.defaultValue;
     try {
-      const saved = loadBookmarks(localStorage.getItem(key));
-      const bookmark = saved.find(item => item.slug === slug);
-      if (!bookmark || bookmark.url !== editUrl.defaultValue) {
+      let stale = false;
+      await updateBookmarks(saved => {
+        const bookmark = saved.find(item => item.slug === slug);
+        if (!bookmark || bookmark.url !== previousUrl) {
+          stale = true;
+          return saved;
+        }
+        return saved.map(item => item === bookmark ? { ...item, url } : item);
+      });
+      if (stale) {
         editError.textContent = 'This bookmark changed or was removed. Cancel and reopen it to edit.';
         return;
       }
-      bookmark.url = url;
-      localStorage.setItem(key, JSON.stringify(saved));
-      bookmarks = saved;
     } catch {
       editError.textContent = 'Your browser could not save the edit. Try again.';
       return;
@@ -206,11 +259,12 @@
     backupFile.value = '';
     try {
       const raw = await file.text();
-      const saved = loadBookmarks(localStorage.getItem(key));
-      const merged = mergeBackup(raw, saved);
-      const added = merged.length - saved.length;
-      if (added) localStorage.setItem(key, JSON.stringify(merged));
-      bookmarks = merged;
+      let added = 0;
+      await updateBookmarks(saved => {
+        const merged = mergeBackup(raw, saved);
+        added = merged.length - saved.length;
+        return added ? merged : saved;
+      });
       render();
       status.textContent = added ? 'Bookmarks restored: ' + added + '.' : 'No new bookmarks to restore.';
     } catch (error) {
@@ -219,15 +273,14 @@
     }
   });
 
-  document.querySelector('#clear-all')!.addEventListener('click', () => {
+  document.querySelector('#clear-all')!.addEventListener('click', async () => {
     if (!window.confirm('Clear all saved bookmarks?')) return;
     try {
-      localStorage.removeItem(key);
+      await updateBookmarks(() => null);
     } catch {
       status.textContent = 'Your browser could not clear the saved bookmarks.';
       return;
     }
-    bookmarks = [];
     render();
     input.focus();
     status.textContent = 'Bookmarks cleared.';
