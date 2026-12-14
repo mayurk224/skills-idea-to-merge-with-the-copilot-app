@@ -24,6 +24,19 @@
 <p id="no-matches" role="status" hidden>No bookmarks match your search.</p>
 <ul id="bookmark-list" aria-label="Saved bookmarks"></ul>
 
+<dialog id="edit-bookmark" aria-labelledby="edit-title">
+  <h2 id="edit-title" class="list-title">Edit bookmark</h2>
+  <form id="edit-form">
+    <div class="field">
+      <label for="edit-url">Bookmark URL</label>
+      <input id="edit-url" type="text" inputmode="url" spellcheck="false" required autofocus />
+    </div>
+    <button type="submit">Save changes</button>
+    <button type="button" id="cancel-edit" class="clear">Cancel</button>
+  </form>
+  <p id="edit-error" role="alert"></p>
+</dialog>
+
 <div class="backup-controls">
   <button type="button" id="export-backup" class="clear">Export JSON</button>
   <button type="button" id="restore-backup" class="clear">Restore from JSON</button>
@@ -43,6 +56,9 @@
   const search = document.querySelector<HTMLInputElement>('#search')!;
   const noMatches = document.querySelector<HTMLElement>('#no-matches')!;
   const status = document.querySelector<HTMLElement>('#status')!;
+  const dialog = document.querySelector<HTMLDialogElement>('#edit-bookmark')!;
+  const editUrl = document.querySelector<HTMLInputElement>('#edit-url')!;
+  const editError = document.querySelector<HTMLElement>('#edit-error')!;
   let bookmarks: Bookmark[] = [];
 
   function render() {
@@ -87,7 +103,21 @@
 
       const row = document.createElement('li');
       row.className = 'bookmark';
-      row.append(label, copy);
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'clear';
+      edit.textContent = 'Edit';
+      edit.setAttribute('aria-label', 'Edit ' + slug);
+      edit.addEventListener('click', () => {
+        dialog.dataset.slug = slug;
+        editUrl.defaultValue = url;
+        editUrl.value = url;
+        editUrl.setCustomValidity('');
+        editError.textContent = '';
+        dialog.showModal();
+        editUrl.select();
+      });
+      row.append(label, edit, copy);
       list.append(row);
     }
   }
@@ -126,6 +156,38 @@
   });
   input.addEventListener('input', () => input.setCustomValidity(''));
   search.addEventListener('input', render);
+
+  document.querySelector('#cancel-edit')!.addEventListener('click', () => dialog.close());
+  editUrl.addEventListener('input', () => editUrl.setCustomValidity(''));
+  document.querySelector('#edit-form')!.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const url = normalizeUrl(editUrl.value);
+    if (!url) {
+      editUrl.setCustomValidity('Enter a website address, such as https://example.com.');
+      editUrl.reportValidity();
+      return;
+    }
+    const slug = dialog.dataset.slug;
+    try {
+      const saved = loadBookmarks(localStorage.getItem(key));
+      const bookmark = saved.find(item => item.slug === slug);
+      if (!bookmark || bookmark.url !== editUrl.defaultValue) {
+        editError.textContent = 'This bookmark changed or was removed. Cancel and reopen it to edit.';
+        return;
+      }
+      bookmark.url = url;
+      localStorage.setItem(key, JSON.stringify(saved));
+      bookmarks = saved;
+    } catch {
+      editError.textContent = 'Your browser could not save the edit. Try again.';
+      return;
+    }
+    dialog.close();
+    render();
+    const editedButton = list.querySelector<HTMLButtonElement>('[aria-label="Edit ' + slug + '"]');
+    (editedButton ?? search).focus();
+    status.textContent = 'Bookmark updated.';
+  });
 
   document.querySelector('#export-backup')!.addEventListener('click', () => {
     const file = new Blob([JSON.stringify(bookmarks, null, 2)], { type: 'application/json' });

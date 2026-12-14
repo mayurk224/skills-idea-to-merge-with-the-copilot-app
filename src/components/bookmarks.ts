@@ -14,7 +14,10 @@ export function normalizeUrl(input: string): string | null {
   }
 
   try {
-    return new URL(address).href;
+    const parsed = new URL(address);
+    // Some browsers serialize spaces in HTTP hostnames as %20.
+    if (/[\s%]/.test(parsed.hostname)) return null;
+    return parsed.href;
   } catch {
     return null;
   }
